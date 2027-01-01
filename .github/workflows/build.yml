@@ -7,10 +7,16 @@ on:
 jobs:
   build:
     runs-on: macos-latest
+    env:
+      THEOS: /Users/runner/theos
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
-      - name: Checkout Source Code
+      - name: Checkout code
         uses: actions/checkout@v4
+
+
+     
 
       - name: Cài đặt Theos, dpkg và SDK iOS 10.3 (32-bit)
         run: |
