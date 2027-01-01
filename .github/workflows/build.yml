@@ -15,7 +15,7 @@ jobs:
       - name: Cài đặt công cụ & Theos + iOS 11.2 SDK
         run: |
           brew install ldid xz
-          git clone --recursive https://github.com $HOME/theos
+          git clone --recursive https://github.com/theos/theos.git $HOME/theos
           
           # Tải iPhoneOS11.2.sdk để hỗ trợ đầy đủ armv7 (iOS 10) và arm64
           mkdir -p $HOME/theos/sdks
