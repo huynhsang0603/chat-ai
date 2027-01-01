@@ -1,7 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <MobileCoreServices/MobileCoreServices.h>
-#import "GoogleAIManager.m"
-#import "LoginViewController.m"
+#import "GoogleAIManager.h"
+#import "LoginViewController.h"
 
 @interface ChatMessage : NSObject
 @property (nonatomic, copy) NSString *text;
@@ -356,11 +356,17 @@
 - (void)openLogin {
     LoginViewController *loginVC = [[LoginViewController alloc] init];
     loginVC.onLoginSuccess = ^(NSString *cookieHeader) {
-        [self syncConfigFromGitHub];
+        NSString *githubRawConfig = @"https://raw.githubusercontent.com/huynhsang0603/chat-ai/main/config.json";
+        [[GoogleAIManager sharedManager] loadConfigFromGitHub:githubRawConfig completion:^(BOOL success) {
+            if (success) {
+                [self appendMessage:@"✅ Đăng nhập và đồng bộ thành công!" attachment:nil isUser:NO];
+            }
+        }];
     };
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:loginVC];
     [self presentViewController:nav animated:YES completion:nil];
 }
+
 
 - (void)registerKeyboardNotifications {
     [[NSNotificationCenter defaultCenter] addObserver:self
