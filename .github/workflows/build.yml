@@ -1,7 +1,6 @@
 name: Build GoogleAILite DEB (macOS Latest)
 
 on:
-  
   workflow_dispatch:
 
 jobs:
@@ -15,9 +14,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-
-     
-
       - name: Cài đặt Theos, dpkg và SDK iOS 10.3 (32-bit)
         run: |
           brew install dpkg ldid-procursus
@@ -27,8 +23,6 @@ jobs:
           cp -r /tmp/sdks/iPhoneOS10.3.sdk $THEOS/sdks/
 
       - name: Build DEB Package
-        env:
-          THEOS: ${{ env.HOME }}/theos
         run: |
           make clean
           make package FINALPACKAGE=1
