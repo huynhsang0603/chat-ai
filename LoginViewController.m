@@ -25,17 +25,17 @@ NSURL *loginURL = [NSURL URLWithString:@"https://google.com"];
 - (void)webViewDidFinishLoad:(UIWebView *)webView {
     NSString *currentURL = webView.request.URL.absoluteString;
     // Khi đã chuyển hướng thành công vào trang AI
-    if ([currentURL containsString:@"https://google.com"]) {
-        NSArray<NSHTTPCookie *> *cookies = [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"https://google.com"]];
-        NSMutableArray *cookieParts = [NSMutableArray array];
-        BOOL hasSecureCookie = NO;
-        
-        for (NSHTTPCookie *cookie in cookies) {
-            [cookieParts addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
-            if ([cookie.name isEqualToString:@"__Secure-1PSID"]) {
-                hasSecureCookie = YES;
-            }
+   if ([currentURL containsString:@"www.google.com"]) {
+    NSArray<NSHTTPCookie *> *cookies = [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:@"https://google.com"]];
+    NSMutableArray *cookieParts = [NSMutableArray array];
+    BOOL hasSession = NO;
+    
+    for (NSHTTPCookie *cookie in cookies) {
+        [cookieParts addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
+        if ([cookie.name isEqualToString:@"SID"] || [cookie.name isEqualToString:@"__Secure-1PSID"]) {
+            hasSession = YES;
         }
+    }
         
         if (hasSecureCookie) {
             NSString *cookieHeader = [cookieParts componentsJoinedByString:@"; "];
