@@ -1,18 +1,10 @@
-#import <Foundation/Foundation.h>
+#import "GoogleAIManager.h"
 #import <UIKit/UIKit.h>
 
-@interface GoogleAIManager : NSObject
+@interface GoogleAIManager ()
 @property (nonatomic, strong) NSDictionary *config;
 @property (nonatomic, copy) NSString *atToken;
 @property (nonatomic, copy) NSString *blToken;
-
-+ (instancetype)sharedManager;
-- (void)loadConfigFromGitHub:(NSString *)rawURL completion:(void (^)(BOOL success))completion;
-- (void)sendMessage:(NSString *)prompt
-         attachment:(NSData *)fileData
-           fileName:(NSString *)fileName
-           mimeType:(NSString *)mimeType
-         completion:(void (^)(NSString *reply, NSError *error))completion;
 @end
 
 @implementation GoogleAIManager
@@ -92,11 +84,10 @@
     }] resume];
 }
 
-// 2. Gửi tin nhắn (có thể kèm hoặc không kèm tệp)
+// 2. Gửi tin nhắn (đã khớp 100% với GoogleAIManager.h)
 - (void)sendMessage:(NSString *)prompt
          attachment:(NSData *)fileData
            fileName:(NSString *)fileName
-           mimeType:(NSString *)mimeType
          completion:(void (^)(NSString *reply, NSError *error))completion {
     
     if (fileData && fileData.length > 0) {
@@ -130,10 +121,8 @@
     NSString *innerPayload = nil;
     
     if (filePath.length > 0) {
-        // Payload khi có đính kèm ảnh/tệp
         innerPayload = [NSString stringWithFormat:@"[[\"%@\",0,null,[[[\"%@\",1],\"%@\"]]],null,null]", escapedPrompt, filePath, fileName];
     } else {
-        // Payload chỉ có chữ
         innerPayload = [NSString stringWithFormat:@"[[\"%@\"],null,null]", escapedPrompt];
     }
     
