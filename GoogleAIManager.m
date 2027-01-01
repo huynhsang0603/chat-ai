@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 
 @interface GoogleAIManager : NSObject
 @property (nonatomic, strong) NSDictionary *config;
@@ -7,7 +8,11 @@
 
 + (instancetype)sharedManager;
 - (void)loadConfigFromGitHub:(NSString *)rawURL completion:(void (^)(BOOL success))completion;
-- (void)sendMessage:(NSString *)prompt completion:(void (^)(NSString *reply, NSError *error))completion;
+- (void)sendMessage:(NSString *)prompt
+         attachment:(NSData *)fileData
+           fileName:(NSString *)fileName
+           mimeType:(NSString *)mimeType
+         completion:(void (^)(NSString *reply, NSError *error))completion;
 @end
 
 @implementation GoogleAIManager
@@ -21,7 +26,6 @@
     return instance;
 }
 
-// 1. Tải quy tắc từ GitHub
 - (void)loadConfigFromGitHub:(NSString *)rawURL completion:(void (^)(BOOL success))completion {
     NSURL *url = [NSURL URLWithString:rawURL];
     NSURLRequest *req = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:10.0];
@@ -35,13 +39,10 @@
                 return;
             }
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(NO);
-        });
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(NO); });
     }] resume];
 }
 
-// 2. Lấy mã bảo mật phiên (at và bl) bằng Cookie đã lưu
 - (void)fetchTokensWithCompletion:(void (^)(BOOL success))completion {
     NSString *cookie = [[NSUserDefaults standardUserDefaults] stringForKey:@"GoogleAICookie"];
     if (!cookie || !self.config[@"init_url"]) {
@@ -63,14 +64,58 @@
                 ok = (self.atToken.length > 0 && self.blToken.length > 0);
             }
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(ok);
-        });
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(ok); });
     }] resume];
 }
 
-// 3. Gửi tin nhắn và lọc kết quả
-- (void)sendMessage:(NSString *)prompt completion:(void (^)(NSString *reply, NSError *error))completion {
+// 1. Tải ảnh/tệp lên máy chủ Google để lấy đường dẫn nội bộ
+- (void)uploadFileData:(NSData *)data fileName:(NSString *)fileName completion:(void (^)(NSString *uploadedPath))completion {
+    NSString *cookie = [[NSUserDefaults standardUserDefaults] stringForKey:@"GoogleAICookie"];
+    NSString *uploadURL = self.config[@"upload_url"] ?: @"https://googleapis.com";
+    
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:uploadURL]];
+    req.HTTPMethod = @"POST";
+    [req setValue:cookie forHTTPHeaderField:@"Cookie"];
+    [req setValue:self.config[@"user_agent"] forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"https://google.com" forHTTPHeaderField:@"Origin"];
+    [req setValue:@"gemini" forHTTPHeaderField:@"Push-ID"];
+    [req setValue:fileName forHTTPHeaderField:@"X-Goog-Upload-File-Name"];
+    [req setValue:@"raw" forHTTPHeaderField:@"X-Goog-Upload-Protocol"];
+    req.HTTPBody = data;
+    
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *resData, NSURLResponse *response, NSError *error) {
+        NSString *path = nil;
+        if (resData && !error) {
+            path = [[NSString alloc] initWithData:resData encoding:NSUTF8StringEncoding];
+        }
+        if (completion) completion(path);
+    }] resume];
+}
+
+// 2. Gửi tin nhắn (có thể kèm hoặc không kèm tệp)
+- (void)sendMessage:(NSString *)prompt
+         attachment:(NSData *)fileData
+           fileName:(NSString *)fileName
+           mimeType:(NSString *)mimeType
+         completion:(void (^)(NSString *reply, NSError *error))completion {
+    
+    if (fileData && fileData.length > 0) {
+        [self uploadFileData:fileData fileName:fileName ?: @"upload.jpg" completion:^(NSString *uploadedPath) {
+            if (!uploadedPath || uploadedPath.length == 0) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NSError *err = [NSError errorWithDomain:@"GoogleAI" code:400 userInfo:@{NSLocalizedDescriptionKey: @"Không thể tải tệp lên Google."}];
+                    if (completion) completion(nil, err);
+                });
+                return;
+            }
+            [self executeChatRequest:prompt filePath:uploadedPath fileName:fileName completion:completion];
+        }];
+    } else {
+        [self executeChatRequest:prompt filePath:nil fileName:nil completion:completion];
+    }
+}
+
+- (void)executeChatRequest:(NSString *)prompt filePath:(NSString *)filePath fileName:(NSString *)fileName completion:(void (^)(NSString *reply, NSError *error))completion {
     NSString *cookie = [[NSUserDefaults standardUserDefaults] stringForKey:@"GoogleAICookie"];
     NSString *urlStr = [NSString stringWithFormat:@"%@?bl=%@&rt=c", self.config[@"chat_url"], self.blToken];
     
@@ -81,21 +126,24 @@
     [req setValue:self.config[@"user_agent"] forHTTPHeaderField:@"User-Agent"];
     [req setValue:@"https://google.com" forHTTPHeaderField:@"Origin"];
     
-    // Đóng gói payload theo chuẩn Google Web
     NSString *escapedPrompt = [prompt stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
-    NSString *innerPayload = [NSString stringWithFormat:@"[[\"%@\"],null,null]", escapedPrompt];
-    NSString *outerPayload = [NSString stringWithFormat:@"[null,%@]", [self jsonStringEncode:innerPayload]];
+    NSString *innerPayload = nil;
     
-    NSString *bodyStr = [NSString stringWithFormat:@"f.req=%@&at=%@",
-                         [self urlEncode:outerPayload],
-                         [self urlEncode:self.atToken]];
+    if (filePath.length > 0) {
+        // Payload khi có đính kèm ảnh/tệp
+        innerPayload = [NSString stringWithFormat:@"[[\"%@\",0,null,[[[\"%@\",1],\"%@\"]]],null,null]", escapedPrompt, filePath, fileName];
+    } else {
+        // Payload chỉ có chữ
+        innerPayload = [NSString stringWithFormat:@"[[\"%@\"],null,null]", escapedPrompt];
+    }
+    
+    NSString *outerPayload = [NSString stringWithFormat:@"[null,%@]", [self jsonStringEncode:innerPayload]];
+    NSString *bodyStr = [NSString stringWithFormat:@"f.req=%@&at=%@", [self urlEncode:outerPayload], [self urlEncode:self.atToken]];
     req.HTTPBody = [bodyStr dataUsingEncoding:NSUTF8StringEncoding];
     
     [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         if (error || !data) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(nil, error);
-            });
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); });
             return;
         }
         
@@ -104,7 +152,6 @@
             NSString *rawText = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
             NSString *extracted = [self matchRegex:self.config[@"response_regex"] inString:rawText];
             if (extracted) {
-                // Giải mã các ký tự xuống dòng \n từ chuỗi JSON thô
                 cleanReply = [extracted stringByReplacingOccurrencesOfString:@"\\\\n" withString:@"\n"];
                 cleanReply = [cleanReply stringByReplacingOccurrencesOfString:@"\\\"" withString:@"\""];
             }
@@ -114,21 +161,18 @@
             if (cleanReply.length > 0) {
                 if (completion) completion(cleanReply, nil);
             } else {
-                NSError *parseErr = [NSError errorWithDomain:@"GoogleAI" code:500 userInfo:@{NSLocalizedDescriptionKey: @"Không lọc được câu trả lời. Cần cập nhật config.json trên GitHub."}];
+                NSError *parseErr = [NSError errorWithDomain:@"GoogleAI" code:500 userInfo:@{NSLocalizedDescriptionKey: @"Không lọc được câu trả lời từ Google."}];
                 if (completion) completion(nil, parseErr);
             }
         });
     }] resume];
 }
 
-#pragma mark - Helpers
 - (NSString *)matchRegex:(NSString *)pattern inString:(NSString *)text {
     if (!pattern || !text) return nil;
     NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern options:NSRegularExpressionDotMatchesLineSeparators error:nil];
     NSTextCheckingResult *match = [regex firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
-    if (match && match.numberOfRanges > 1) {
-        return [text substringWithRange:[match rangeAtIndex:1]];
-    }
+    if (match && match.numberOfRanges > 1) return [text substringWithRange:[match rangeAtIndex:1]];
     return nil;
 }
 
