@@ -52,11 +52,14 @@
    NSString *githubRawConfig = @"https://raw.githubusercontent.com/huynhsang0603/chat-ai/main/config.json";
 
     [[GoogleAIManager sharedManager] loadConfigFromGitHub:githubRawConfig completion:^(BOOL success) {
-        if (!success) {
-            [self appendMessage:@"Chưa kết nối được Google AI. Hãy bấm 'Đăng nhập' ở góc trên." attachment:nil isUser:NO];
-        } else {
-            [self appendMessage:@"Đã sẵn sàng! Bạn có thể nhắn tin hoặc gửi ảnh/tệp." attachment:nil isUser:NO];
-        }
+      if (!success) {
+    self.navigationItem.rightBarButtonItem.title = @"Đăng nhập";
+    [self appendMessage:@"Chưa kết nối được Google AI. Hãy bấm 'Đăng nhập' ở góc trên." attachment:nil isUser:NO];
+} else {
+    self.navigationItem.rightBarButtonItem.title = @"Đổi TK";
+    [self appendMessage:@"Đã sẵn sàng! Bạn có thể nhắn tin hoặc gửi ảnh/tệp." attachment:nil isUser:NO];
+}
+
     }];
 }
 
@@ -359,9 +362,11 @@
     loginVC.onLoginSuccess = ^(NSString *cookieHeader) {
         NSString *githubRawConfig = @"https://raw.githubusercontent.com/huynhsang0603/chat-ai/main/config.json";
         [[GoogleAIManager sharedManager] loadConfigFromGitHub:githubRawConfig completion:^(BOOL success) {
-            if (success) {
-                [self appendMessage:@"✅ Đăng nhập và đồng bộ thành công!" attachment:nil isUser:NO];
-            }
+          if (success) {
+    self.navigationItem.rightBarButtonItem.title = @"Đổi TK";
+    [self appendMessage:@"✅ Đăng nhập và đồng bộ thành công!" attachment:nil isUser:NO];
+}
+
         }];
     };
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:loginVC];
