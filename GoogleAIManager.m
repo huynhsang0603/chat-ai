@@ -3,8 +3,6 @@
 
 @interface GoogleAIManager ()
 @property (nonatomic, strong) NSDictionary *config;
-@property (nonatomic, copy) NSString *atToken;
-@property (nonatomic, copy) NSString *blToken;
 @end
 
 @implementation GoogleAIManager
@@ -18,151 +16,167 @@
     return instance;
 }
 
+// 1. Tải cấu hình từ GitHub
 - (void)loadConfigFromGitHub:(NSString *)rawURL completion:(void (^)(BOOL success))completion {
     NSURL *url = [NSURL URLWithString:rawURL];
     NSURLRequest *req = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:10.0];
     
     [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        BOOL ok = NO;
         if (data && !error) {
             NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
             if ([json isKindOfClass:[NSDictionary class]]) {
                 self.config = json;
-                [self fetchTokensWithCompletion:completion];
-                return;
+                NSString *cookie = [[NSUserDefaults standardUserDefaults] stringForKey:@"GoogleAICookie"];
+                ok = (cookie.length > 0);
             }
         }
-        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(NO); });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(ok);
+        });
     }] resume];
 }
 
-- (void)fetchTokensWithCompletion:(void (^)(BOOL success))completion {
-    NSString *cookie = [[NSUserDefaults standardUserDefaults] stringForKey:@"GoogleAICookie"];
-    if (!cookie || !self.config[@"init_url"]) {
-        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(NO); });
-        return;
-    }
-    
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:self.config[@"init_url"]]];
-    [req setValue:cookie forHTTPHeaderField:@"Cookie"];
-    [req setValue:self.config[@"user_agent"] forHTTPHeaderField:@"User-Agent"];
-    
-    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        BOOL ok = NO;
-        if (data && !error) {
-            @autoreleasepool {
-                NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-                self.atToken = [self matchRegex:self.config[@"at_regex"] inString:html];
-                self.blToken = [self matchRegex:self.config[@"bl_regex"] inString:html];
-                ok = (self.atToken.length > 0 && self.blToken.length > 0);
-            }
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(ok); });
-    }] resume];
-}
-
-// 1. Tải ảnh/tệp lên máy chủ Google để lấy đường dẫn nội bộ
-- (void)uploadFileData:(NSData *)data fileName:(NSString *)fileName completion:(void (^)(NSString *uploadedPath))completion {
-    NSString *cookie = [[NSUserDefaults standardUserDefaults] stringForKey:@"GoogleAICookie"];
-    NSString *uploadURL = self.config[@"upload_url"] ?: @"https://googleapis.com";
-    
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:uploadURL]];
-    req.HTTPMethod = @"POST";
-    [req setValue:cookie forHTTPHeaderField:@"Cookie"];
-    [req setValue:self.config[@"user_agent"] forHTTPHeaderField:@"User-Agent"];
-    [req setValue:@"https://google.com" forHTTPHeaderField:@"Origin"];
-    [req setValue:@"gemini" forHTTPHeaderField:@"Push-ID"];
-    [req setValue:fileName forHTTPHeaderField:@"X-Goog-Upload-File-Name"];
-    [req setValue:@"raw" forHTTPHeaderField:@"X-Goog-Upload-Protocol"];
-    req.HTTPBody = data;
-    
-    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *resData, NSURLResponse *response, NSError *error) {
-        NSString *path = nil;
-        if (resData && !error) {
-            path = [[NSString alloc] initWithData:resData encoding:NSUTF8StringEncoding];
-        }
-        if (completion) completion(path);
-    }] resume];
-}
-
-// 2. Gửi tin nhắn (đã khớp 100% với GoogleAIManager.h)
+// 2. Gửi câu hỏi tới Google Search AI Mode (udm=50)
 - (void)sendMessage:(NSString *)prompt
          attachment:(NSData *)fileData
            fileName:(NSString *)fileName
          completion:(void (^)(NSString *reply, NSError *error))completion {
     
-    if (fileData && fileData.length > 0) {
-        [self uploadFileData:fileData fileName:fileName ?: @"upload.jpg" completion:^(NSString *uploadedPath) {
-            if (!uploadedPath || uploadedPath.length == 0) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    NSError *err = [NSError errorWithDomain:@"GoogleAI" code:400 userInfo:@{NSLocalizedDescriptionKey: @"Không thể tải tệp lên Google."}];
-                    if (completion) completion(nil, err);
-                });
-                return;
-            }
-            [self executeChatRequest:prompt filePath:uploadedPath fileName:fileName completion:completion];
-        }];
-    } else {
-        [self executeChatRequest:prompt filePath:nil fileName:nil completion:completion];
-    }
-}
-
-- (void)executeChatRequest:(NSString *)prompt filePath:(NSString *)filePath fileName:(NSString *)fileName completion:(void (^)(NSString *reply, NSError *error))completion {
     NSString *cookie = [[NSUserDefaults standardUserDefaults] stringForKey:@"GoogleAICookie"];
-    NSString *urlStr = [NSString stringWithFormat:@"%@?bl=%@&rt=c", self.config[@"chat_url"], self.blToken];
-    
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]];
-    req.HTTPMethod = @"POST";
-    [req setValue:@"application/x-www-form-urlencoded;charset=UTF-8" forHTTPHeaderField:@"Content-Type"];
-    [req setValue:cookie forHTTPHeaderField:@"Cookie"];
-    [req setValue:self.config[@"user_agent"] forHTTPHeaderField:@"User-Agent"];
-    [req setValue:@"https://google.com" forHTTPHeaderField:@"Origin"];
-    
-    NSString *escapedPrompt = [prompt stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
-    NSString *innerPayload = nil;
-    
-    if (filePath.length > 0) {
-        innerPayload = [NSString stringWithFormat:@"[[\"%@\",0,null,[[[\"%@\",1],\"%@\"]]],null,null]", escapedPrompt, filePath, fileName];
-    } else {
-        innerPayload = [NSString stringWithFormat:@"[[\"%@\"],null,null]", escapedPrompt];
+    if (!cookie) {
+        NSError *authErr = [NSError errorWithDomain:@"GoogleAI" code:401 userInfo:@{NSLocalizedDescriptionKey: @"Bạn chưa đăng nhập tài khoản Google."}];
+        if (completion) completion(nil, authErr);
+        return;
     }
     
-    NSString *outerPayload = [NSString stringWithFormat:@"[null,%@]", [self jsonStringEncode:innerPayload]];
-    NSString *bodyStr = [NSString stringWithFormat:@"f.req=%@&at=%@", [self urlEncode:outerPayload], [self urlEncode:self.atToken]];
-    req.HTTPBody = [bodyStr dataUsingEncoding:NSUTF8StringEncoding];
+    // Nếu có gửi kèm ảnh -> Tải ảnh lên Google Lens / Search trước
+    if (fileData && fileData.length > 0) {
+        [self sendImageSearchQuery:prompt imageData:fileData cookie:cookie completion:completion];
+        return;
+    }
+    
+    // Gửi câu hỏi văn bản tới Google AI Mode (udm=50)
+    NSString *host = self.config[@"search_host"] ?: @"www.google.com";
+    NSString *path = self.config[@"search_path"] ?: @"/search";
+    NSString *aiParam = self.config[@"ai_param"] ?: @"udm=50&hl=vi";
+    NSString *encodedQuery = [self urlEncode:prompt];
+    
+    NSString *fullURLStr = [NSString stringWithFormat:@"https://%@%@?%@&q=%@", host, path, aiParam, encodedQuery];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:fullURLStr]];
+    req.HTTPMethod = @"GET";
+    [req setValue:cookie forHTTPHeaderField:@"Cookie"];
+    [req setValue:self.config[@"user_agent"] ?: @"Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"vi-VN,vi;q=0.9" forHTTPHeaderField:@"Accept-Language"];
     
     [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         if (error || !data) {
-            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); });
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(nil, error);
+            });
             return;
         }
         
         NSString *cleanReply = nil;
         @autoreleasepool {
-            NSString *rawText = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-            NSString *extracted = [self matchRegex:self.config[@"response_regex"] inString:rawText];
-            if (extracted) {
-                cleanReply = [extracted stringByReplacingOccurrencesOfString:@"\\\\n" withString:@"\n"];
-                cleanReply = [cleanReply stringByReplacingOccurrencesOfString:@"\\\"" withString:@"\""];
-            }
+            NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+            cleanReply = [self extractAIResponseFromHTML:html];
         }
         
         dispatch_async(dispatch_get_main_queue(), ^{
             if (cleanReply.length > 0) {
                 if (completion) completion(cleanReply, nil);
             } else {
-                NSError *parseErr = [NSError errorWithDomain:@"GoogleAI" code:500 userInfo:@{NSLocalizedDescriptionKey: @"Không lọc được câu trả lời từ Google."}];
+                NSError *parseErr = [NSError errorWithDomain:@"GoogleAI" code:500 userInfo:@{NSLocalizedDescriptionKey: @"Google AI chưa trả về câu trả lời hoặc Cookie đã hết hạn."}];
                 if (completion) completion(nil, parseErr);
             }
         });
     }] resume];
 }
 
-- (NSString *)matchRegex:(NSString *)pattern inString:(NSString *)text {
-    if (!pattern || !text) return nil;
+// 3. Gửi ảnh kèm câu hỏi qua Google Lens (https://google.com)
+- (void)sendImageSearchQuery:(NSString *)prompt imageData:(NSData *)imageData cookie:(NSString *)cookie completion:(void (^)(NSString *reply, NSError *error))completion {
+    NSString *boundary = @"----GoogleAILiteBoundary7MA4YWxkTrZu0gW";
+    NSString *lensHost = self.config[@"lens_host"] ?: @"https://google.com";
+    NSString *lensPath = self.config[@"lens_path"] ?: @"/v3/upload";
+    NSString *urlStr = [NSString stringWithFormat:@"https://%@%@?hl=vi&q=%@", lensHost, lensPath, [self urlEncode:prompt]];
+    
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]];
+    req.HTTPMethod = @"POST";
+    [req setValue:[NSString stringWithFormat:@"multipart/form-data; boundary=%@", boundary] forHTTPHeaderField:@"Content-Type"];
+    [req setValue:cookie forHTTPHeaderField:@"Cookie"];
+    [req setValue:self.config[@"user_agent"] ?: @"Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15" forHTTPHeaderField:@"User-Agent"];
+    
+    NSMutableData *body = [NSMutableData data];
+    [body appendData:[[NSString stringWithFormat:@"--%@\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
+    [body appendData:[@"Content-Disposition: form-data; name=\"encoded_image\"; filename=\"image.jpg\"\r\n" dataUsingEncoding:NSUTF8StringEncoding]];
+    [body appendData:[@"Content-Type: image/jpeg\r\n\r\n" dataUsingEncoding:NSUTF8StringEncoding]];
+    [body appendData:imageData];
+    [body appendData:[[NSString stringWithFormat:@"\r\n--%@--\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
+    req.HTTPBody = body;
+    
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (error || !data) {
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); });
+            return;
+        }
+        NSString *cleanReply = nil;
+        @autoreleasepool {
+            NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+            cleanReply = [self extractAIResponseFromHTML:html];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (cleanReply.length > 0) {
+                if (completion) completion(cleanReply, nil);
+            } else {
+                NSError *err = [NSError errorWithDomain:@"GoogleAI" code:500 userInfo:@{NSLocalizedDescriptionKey: @"Không đọc được phân tích hình ảnh từ Google."}];
+                if (completion) completion(nil, err);
+            }
+        });
+    }] resume];
+}
+
+#pragma mark - Lọc văn bản sạch từ HTML Google Search AI
+- (NSString *)extractAIResponseFromHTML:(NSString *)html {
+    if (!html || html.length == 0) return nil;
+    
+    NSString *pattern = self.config[@"text_regex"] ?: @"<div[^>]*data-attrid=\"wa:/description\"[^>]*>(.*?)</div>|<div class=\"[^\"]*wDYxhc[^\"]*\"[^>]*>(.*?)</div>";
     NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern options:NSRegularExpressionDotMatchesLineSeparators error:nil];
-    NSTextCheckingResult *match = [regex firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
-    if (match && match.numberOfRanges > 1) return [text substringWithRange:[match rangeAtIndex:1]];
-    return nil;
+    NSArray<NSTextCheckingResult *> *matches = [regex matchesInString:html options:0 range:NSMakeRange(0, html.length)];
+    
+    NSMutableArray *paragraphs = [NSMutableArray array];
+    for (NSTextCheckingResult *match in matches) {
+        for (NSUInteger i = 1; i < match.numberOfRanges; i++) {
+            NSRange r = [match rangeAtIndex:i];
+            if (r.location != NSNotFound && r.length > 0) {
+                NSString *rawBlock = [html substringWithRange:r];
+                NSString *cleanBlock = [self stripHTMLTags:rawBlock];
+                if (cleanBlock.length > 15 && ![paragraphs containsObject:cleanBlock]) {
+                    [paragraphs addObject:cleanBlock];
+                }
+            }
+        }
+    }
+    
+    if (paragraphs.count == 0) return nil;
+    return [paragraphs componentsJoinedByString:@"\n\n"];
+}
+
+- (NSString *)stripHTMLTags:(NSString *)htmlBlock {
+    NSString *text = [htmlBlock stringByReplacingOccurrencesOfString:@"<br>" withString:@"\n"];
+    text = [text stringByReplacingOccurrencesOfString:@"<br/>" withString:@"\n"];
+    text = [text stringByReplacingOccurrencesOfString:@"</li>" withString:@"\n"];
+    
+    NSRegularExpression *tagRegex = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:nil];
+    text = [tagRegex stringByReplacingMatchesInString:text options:0 range:NSMakeRange(0, text.length) withTemplate:@""];
+    
+    text = [text stringByReplacingOccurrencesOfString:@"&quot;" withString:@"\""];
+    text = [text stringByReplacingOccurrencesOfString:@"&#39;" withString:@"'"];
+    text = [text stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+    text = [text stringByReplacingOccurrencesOfString:@"&lt;" withString:@"<"];
+    text = [text stringByReplacingOccurrencesOfString:@"&gt;" withString:@">"];
+    
+    return [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
 - (NSString *)urlEncode:(NSString *)str {
@@ -170,9 +184,4 @@
     return [str stringByAddingPercentEncodingWithAllowedCharacters:allowed];
 }
 
-- (NSString *)jsonStringEncode:(NSString *)str {
-    NSData *data = [NSJSONSerialization dataWithJSONObject:@[str] options:0 error:nil];
-    NSString *arrStr = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-    return [arrStr substringWithRange:NSMakeRange(1, arrStr.length - 2)];
-}
 @end
