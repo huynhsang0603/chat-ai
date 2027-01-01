@@ -3,7 +3,8 @@
   "search_host": "www.google.com",
   "search_path": "/search",
   "ai_param": "udm=50&hl=vi",
-  "lens_host": "https://google.com",
+    "lens_host": "lens.google.com",
+
   "lens_path": "/v3/upload",
   "text_regex": "<div[^>]*data-attrid=\"wa:/description\"[^>]*>(.*?)</div>|<div class=\"[^\"]*wDYxhc[^\"]*\"[^>]*>(.*?)</div>"
 }
