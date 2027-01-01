@@ -1,0 +1,10 @@
+Package: com.custom.googleailite
+Name: Google AI Lite
+Version: 1.0.0
+Architecture: iphoneos-arm
+Description: Ứng dụng chat Google AI siêu nhẹ tối ưu RAM cho iOS 10 - 14.
+Maintainer: Developer
+Author: Developer
+Section: Utilities
+Depends: firmware (>= 10.0), firmware (<= 14.8.1)
+
