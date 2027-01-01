@@ -188,12 +188,13 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"Chọn Tệp (PDF, TXT, Code...)"
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
-        NSArray *types = @[
-            (NSString *)kUTTypeData,
-            (NSString *)kUTTypeContent,
-            (NSString *)kUTTypeText,
-            (NSString *)kUTTypePDF
+              NSArray *types = @[
+            @"public.data",
+            @"public.content",
+            @"public.text",
+            @"com.adobe.pdf"
         ];
+
         UIDocumentPickerViewController *docPicker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:types
                                                                                                            inMode:UIDocumentPickerModeImport];
         docPicker.delegate = self;
