@@ -1,10 +1,9 @@
 {
   "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
-  "search_host": "www.google.com",
+  "search_host": "https://google.com",
   "search_path": "/search",
-  "ai_param": "udm=50&hl=vi",
-    "lens_host": "lens.google.com",
-
+  "ai_param": "udm=50&aep=1&hl=vi&gl=vn",
+  "lens_host": "https://google.com",
   "lens_path": "/v3/upload",
-  "text_regex": "<div[^>]*data-attrid=\"wa:/description\"[^>]*>(.*?)</div>|<div class=\"[^\"]*wDYxhc[^\"]*\"[^>]*>(.*?)</div>"
+  "text_regex": "<div[^>]*data-attrid=\"wa:/description\"[^>]*>(.*?)</div>|<div class=\"[^\"]*(?:wDYxhc|LGOjhe|hgKElc|IZ6rdc)[^\"]*\"[^>]*>(.*?)</div>|<span class=\"[^\"]*hgKElc[^\"]*\"[^>]*>(.*?)</span>"
 }
