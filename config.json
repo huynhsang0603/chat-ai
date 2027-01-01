@@ -1,6 +1,9 @@
 {
-  "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1",
-  "search_ai_url": "https://google.com",
-  "async_endpoint": "https://google.com",
-  "xsrf_regex": "\"xsrf\":\"([^\"]+)\""
+  "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
+  "search_host": "www.google.com",
+  "search_path": "/search",
+  "ai_param": "udm=50&hl=vi",
+  "lens_host": "https://google.com",
+  "lens_path": "/v3/upload",
+  "text_regex": "<div[^>]*data-attrid=\"wa:/description\"[^>]*>(.*?)</div>|<div class=\"[^\"]*wDYxhc[^\"]*\"[^>]*>(.*?)</div>"
 }
