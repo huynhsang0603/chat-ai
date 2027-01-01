@@ -14,6 +14,21 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Tự động cắt Icon trong thư mục Resources
+        run: |
+          if [ -f "Resources/icon.png" ]; then
+            # Cắt đủ 3 kích thước chuẩn cho iPhone & iPad từ Resources/icon.png
+            sips -s format png -z 120 120 Resources/icon.png --out Resources/Icon@2x.png
+            sips -s format png -z 180 180 Resources/icon.png --out Resources/Icon@3x.png
+            sips -s format png -z 152 152 Resources/icon.png --out Resources/Icon-76@2x.png
+            
+            # Xóa file icon.png gốc trên runner để không bị đóng gói thừa vào .deb
+            rm -f Resources/icon.png
+            echo "✅ Đã cắt xong toàn bộ icon cho iPhone và iPad!"
+          else
+            echo "⚠️ Không tìm thấy Resources/icon.png, bỏ qua bước cắt icon."
+          fi
+
       - name: Cài đặt Theos, dpkg và SDK iOS 10.3 (32-bit)
         run: |
           brew install dpkg ldid-procursus
