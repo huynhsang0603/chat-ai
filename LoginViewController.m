@@ -16,8 +16,10 @@
     self.webView.delegate = self;
     [self.view addSubview:self.webView];
     
-    NSURL *loginURL = [NSURL URLWithString:@"https://google.com"];
-    [self.webView loadRequest:[NSURLRequest requestWithURL:loginURL]];
+   // Sửa URL mở trang đăng nhập trong viewDidLoad:
+NSURL *loginURL = [NSURL URLWithString:@"https://google.com"];
+[self.webView loadRequest:[NSURLRequest requestWithURL:loginURL]];
+
 }
 
 - (void)webViewDidFinishLoad:(UIWebView *)webView {
