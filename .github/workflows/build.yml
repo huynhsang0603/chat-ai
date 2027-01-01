@@ -1,0 +1,37 @@
+name: Build GoogleAILite DEB (iOS 10 - 14)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Theos & iOS 11.2 SDK (armv7 + arm64)
+        run: |
+          git clone --recursive https://github.com $HOME/theos
+          mkdir -p $HOME/theos/sdks
+          curl -L https://github.com -o sdks.zip
+          unzip -q sdks.zip
+          cp -r sdks-master/iPhoneOS11.2.sdk $HOME/theos/sdks/
+          rm -rf sdks.zip sdks-master
+
+      - name: Build DEB Package
+        env:
+          THEOS: ${{ env.HOME }}/theos
+        run: |
+          make clean
+          make package FINALPACKAGE=1
+
+      - name: Upload DEB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoogleAILite-iOS10-14
+          path: packages/*.deb
+
