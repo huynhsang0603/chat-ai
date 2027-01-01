@@ -49,7 +49,8 @@
     [self registerKeyboardNotifications];
     
     // Thay link Raw GitHub config.json của bạn vào đây
-    NSString *githubRawConfig = @"https://githubusercontent.com";
+   NSString *githubRawConfig = @"https://raw.githubusercontent.com/huynhsang0603/chat-ai/main/config.json";
+
     [[GoogleAIManager sharedManager] loadConfigFromGitHub:githubRawConfig completion:^(BOOL success) {
         if (!success) {
             [self appendMessage:@"Chưa kết nối được Google AI. Hãy bấm 'Đăng nhập' ở góc trên." attachment:nil isUser:NO];
