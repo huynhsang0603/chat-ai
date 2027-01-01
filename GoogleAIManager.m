@@ -80,6 +80,10 @@
         NSString *cleanReply = nil;
         @autoreleasepool {
             NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+            
+            // Ghi toàn bộ dữ liệu thực tế Google trả về ra /tmp để kiểm tra
+            [html writeToFile:@"/tmp/google_ai_debug.html" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            
             cleanReply = [self extractAIResponseFromHTML:html];
         }
         
